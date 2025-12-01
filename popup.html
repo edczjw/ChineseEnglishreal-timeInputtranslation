@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>中文转英文</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>🌐 中文实时转英文</h1>
+    </div>
+    <div class="content">
+      <!-- 主开关 -->
+      <div class="switch-container">
+        <label class="switch">
+          <input type="checkbox" id="toggleSwitch" checked>
+          <span class="slider"></span>
+        </label>
+        <span class="switch-label" id="statusText">已启用</span>
+      </div>
+
+      <!-- 统计信息 -->
+      <div class="stats-container" id="statsContainer">
+        <div class="stat-item">
+          <span class="stat-label">总翻译次数</span>
+          <span class="stat-value" id="totalTranslations">0</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">缓存命中</span>
+          <span class="stat-value" id="cachedTranslations">0</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">失败次数</span>
+          <span class="stat-value" id="failedTranslations">0</span>
+        </div>
+      </div>
+
+      <!-- 当前使用的API -->
+      <div class="api-info">
+        <span class="api-label">当前API:</span>
+        <span class="api-name" id="currentApi">加载中...</span>
+      </div>
+
+      <!-- 设置选项 -->
+      <div class="settings-container">
+        <div class="setting-item">
+          <label for="delaySlider" class="setting-label">
+            翻译延迟: <span id="delayValue">800</span>ms
+          </label>
+          <input 
+            type="range" 
+            id="delaySlider" 
+            min="300" 
+            max="2000" 
+            step="100" 
+            value="800"
+            class="slider-input"
+          >
+          <div class="setting-hint">延迟时间越短，响应越快，但可能打断输入</div>
+        </div>
+      </div>
+
+      <!-- 操作按钮 -->
+      <div class="actions-container">
+        <button id="resetStatsBtn" class="action-btn secondary">重置统计</button>
+        <button id="clearCacheBtn" class="action-btn secondary">清空缓存</button>
+      </div>
+
+      <!-- 快捷键提示 -->
+      <div class="shortcut-info">
+        <p class="shortcut-label">⌨️ 快捷键：</p>
+        <p class="shortcut-key" id="shortcutKey">Alt+Shift+T</p>
+        <p class="shortcut-hint">（可在 chrome://extensions/shortcuts 中自定义）</p>
+      </div>
+
+      <!-- 信息提示 -->
+      <div class="info">
+        <p>✨ 在输入框中输入中文时，会自动转换为英文</p>
+        <p class="hint">支持所有网页的输入框和文本域</p>
+        <p class="hint">智能识别句子，只翻译新输入的内容</p>
+      </div>
+    </div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

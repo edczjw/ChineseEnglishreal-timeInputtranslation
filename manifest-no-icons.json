@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "中文实时转英文",
+  "version": "1.0.0",
+  "description": "实时将输入的中文转换为英文",
+  "permissions": [
+    "storage",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://translate.googleapis.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html"
+  }
+}
+
