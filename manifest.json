@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "中文实时转英文",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "在输入框中预览中文译文，确认后再替换为英文",
   "permissions": [
     "storage",
@@ -19,7 +19,7 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content.js"],
+      "js": ["extract.js", "sensitive.js", "content.js"],
       "css": ["content.css"],
       "run_at": "document_idle",
       "all_frames": true
@@ -32,6 +32,10 @@
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
     }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
   },
   "icons": {
     "16": "icons/icon16.png",
@@ -46,5 +50,11 @@
       },
       "description": "切换翻译功能开关"
     }
-  }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": ["panel.css"],
+      "matches": ["<all_urls>"]
+    }
+  ]
 }

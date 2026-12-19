@@ -36,6 +36,17 @@
         </label>
       </div>
 
+      <div class="site-card">
+        <div>
+          <div class="switch-title">当前页面</div>
+          <div class="switch-desc" id="pagePath">读取中...</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="pageSwitch" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+
       <div class="settings-container">
         <label class="setting-label" for="modeSelect">替换方式</label>
         <select id="modeSelect" class="select-input">
@@ -80,6 +91,9 @@
         <button id="resetStatsBtn" class="action-btn secondary">重置统计</button>
         <button id="clearCacheBtn" class="action-btn secondary">清空缓存</button>
       </div>
+      <div class="actions-container settings-link-row">
+        <button id="openOptionsBtn" class="action-btn secondary">打开设置</button>
+      </div>
       <div class="feedback" id="feedbackText"></div>
 
       <div class="shortcut-info">
@@ -89,7 +103,7 @@
 
       <div class="info">
         <p>输入中文并停顿后，会显示英文译文。</p>
-        <p class="hint">翻译内容会发送到第三方翻译服务，请勿在敏感输入框中启用。</p>
+        <p class="hint">翻译内容会发送到第三方翻译服务。登录、支付页和密码类输入框会自动跳过。</p>
       </div>
     </div>
   </div>

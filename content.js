@@ -5,7 +5,6 @@
 
   const ROOT_ID = 'zh-en-translate-root';
   const CONFIG = {
-    cacheSize: 100,
     minLength: 1,
     maxLength: 500,
     undoMs: 8000,
@@ -16,22 +15,51 @@
     translateDelay: 800,
     replaceMode: 'preview',
     disabledHosts: [],
+    disabledPaths: [],
+    skipSensitivePaths: true,
   };
 
-  const translationCache = new Map();
   let panelState = null;
   let undoTimer = null;
+  let panelHost = null;
+  let panelMount = null;
+  let panelCss = '';
+  let activeRequestId = 0;
+  let requestSeq = 0;
+
+  const panelCssReady = fetch(chrome.runtime.getURL('panel.css'))
+    .then((response) => response.text())
+    .then((css) => {
+      panelCss = css;
+      return css;
+    })
+    .catch(() => '');
+
+  function extensionAlive() {
+    try {
+      return Boolean(chrome.runtime && chrome.runtime.id);
+    } catch {
+      return false;
+    }
+  }
 
   function currentHost() {
     return location.hostname || '';
   }
 
-  function isActive() {
-    return settings.enabled && !settings.disabledHosts.includes(currentHost());
+  function currentPath() {
+    return location.pathname || '/';
   }
 
-  function isChinese(text) {
-    return /[\u4e00-\u9fff]/.test(text);
+  function isActive() {
+    if (!settings.enabled || !extensionAlive()) return false;
+    return !shouldSkipPage({
+      hostname: currentHost(),
+      pathname: currentPath(),
+      disabledHosts: settings.disabledHosts,
+      disabledPaths: settings.disabledPaths,
+      skipSensitivePaths: settings.skipSensitivePaths,
+    });
   }
 
   function getEventTarget(event) {
@@ -39,10 +67,17 @@
     return (path && path[0]) || event.target;
   }
 
+  function isFromPanel(event) {
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+    return path.some((node) => node && node.id === ROOT_ID);
+  }
+
   function getEditable(event) {
+    if (isFromPanel(event)) return null;
+
     const target = getEventTarget(event);
     if (!target || target.nodeType !== 1) return null;
-    if (target.closest && target.closest('#' + ROOT_ID)) return null;
+    if (isSensitiveField(target)) return null;
 
     if (target.isContentEditable) {
       return target;
@@ -92,84 +127,79 @@
     return preRange.toString().length;
   }
 
-  function extractSegment(text, cursorPos) {
-    const safeCursor = Math.max(0, Math.min(cursorPos, text.length));
-    let start = 0;
-    let searchFrom = safeCursor - 1;
-
-    // 句末标点属于当前句，避免“你好！”被判定成空片段
-    if (searchFrom >= 0 && /[。！？!?；;\n]/.test(text[searchFrom])) {
-      searchFrom -= 1;
+  function cancelActiveRequest() {
+    if (!activeRequestId || !extensionAlive()) {
+      activeRequestId = 0;
+      return;
     }
-
-    for (let i = searchFrom; i >= 0; i--) {
-      if (/[。！？!?；;\n]/.test(text[i])) {
-        start = i + 1;
-        break;
-      }
+    const requestId = activeRequestId;
+    activeRequestId = 0;
+    try {
+      chrome.runtime.sendMessage({ action: 'cancelTranslate', requestId });
+    } catch {
+      // 扩展已重载
     }
-
-    while (start < safeCursor && /\s/.test(text[start])) {
-      start += 1;
-    }
-
-    const segment = text.slice(start, safeCursor);
-    if (!segment || segment.length < CONFIG.minLength || !isChinese(segment)) {
-      return null;
-    }
-
-    return {
-      text: segment.length > CONFIG.maxLength ? segment.slice(0, CONFIG.maxLength) : segment,
-      start,
-      end: start + Math.min(segment.length, CONFIG.maxLength),
-      cursorPos: safeCursor,
-    };
-  }
-
-  function getCacheKey(text) {
-    return text.trim();
   }
 
   async function translateToEnglish(text) {
-    const cacheKey = getCacheKey(text);
-    if (translationCache.has(cacheKey)) {
-      return { success: true, text: translationCache.get(cacheKey), cached: true };
+    if (!extensionAlive()) {
+      return { success: false, error: '扩展已重新加载，请刷新页面后再试' };
     }
+
+    cancelActiveRequest();
+    requestSeq += 1;
+    const requestId = requestSeq;
+    activeRequestId = requestId;
 
     const result = await new Promise((resolve) => {
-      chrome.runtime.sendMessage({ action: 'translate', text }, (response) => {
-        if (chrome.runtime.lastError) {
-          resolve({ success: false, error: chrome.runtime.lastError.message });
-          return;
-        }
-        resolve(response || { success: false, error: '翻译服务没有返回结果' });
-      });
+      try {
+        chrome.runtime.sendMessage({ action: 'translate', text, requestId }, (response) => {
+          if (chrome.runtime.lastError) {
+            resolve({
+              success: false,
+              error: extensionAlive()
+                ? chrome.runtime.lastError.message
+                : '扩展已重新加载，请刷新页面后再试',
+            });
+            return;
+          }
+          resolve(response || { success: false, error: '翻译服务没有返回结果' });
+        });
+      } catch {
+        resolve({ success: false, error: '扩展已重新加载，请刷新页面后再试' });
+      }
     });
 
-    if (result.success && result.text) {
-      if (translationCache.size >= CONFIG.cacheSize) {
-        const firstKey = translationCache.keys().next().value;
-        translationCache.delete(firstKey);
-      }
-      translationCache.set(cacheKey, result.text);
+    if (activeRequestId === requestId) {
+      activeRequestId = 0;
     }
-
     return result;
   }
 
-  function ensureRoot() {
-    let root = document.getElementById(ROOT_ID);
-    if (root) return root;
+  async function ensureRoot() {
+    if (panelHost && panelHost.isConnected && panelMount) return panelMount;
 
-    root = document.createElement('div');
-    root.id = ROOT_ID;
-    document.documentElement.appendChild(root);
-    return root;
+    await panelCssReady;
+
+    panelHost = document.createElement('div');
+    panelHost.id = ROOT_ID;
+    const shadow = panelHost.attachShadow({ mode: 'closed' });
+
+    const style = document.createElement('style');
+    style.textContent = panelCss;
+    shadow.appendChild(style);
+
+    panelMount = document.createElement('div');
+    panelMount.className = 'zh-en-mount';
+    shadow.appendChild(panelMount);
+
+    document.documentElement.appendChild(panelHost);
+    return panelMount;
   }
 
   function hidePanel() {
-    const root = document.getElementById(ROOT_ID);
-    if (root) root.innerHTML = '';
+    cancelActiveRequest();
+    if (panelMount) panelMount.innerHTML = '';
     panelState = null;
     if (undoTimer) {
       clearTimeout(undoTimer);
@@ -177,11 +207,12 @@
     }
   }
 
-  function placePanel(root, element) {
-    const rect = element.getBoundingClientRect();
-    const panel = root.firstElementChild;
+  function placePanel(element) {
+    if (!panelHost || !panelMount) return;
+    const panel = panelMount.firstElementChild;
     if (!panel) return;
 
+    const rect = element.getBoundingClientRect();
     const panelRect = panel.getBoundingClientRect();
     let top = rect.bottom + 8;
     let left = rect.left;
@@ -193,12 +224,12 @@
       left = Math.max(8, window.innerWidth - panelRect.width - 8);
     }
 
-    root.style.top = top + 'px';
-    root.style.left = left + 'px';
+    panelHost.style.top = top + 'px';
+    panelHost.style.left = left + 'px';
   }
 
-  function renderPanel(element, options) {
-    const root = ensureRoot();
+  async function renderPanel(element, options) {
+    const mount = await ensureRoot();
     const panel = document.createElement('div');
     panel.className = 'zh-en-panel';
 
@@ -233,12 +264,12 @@
       panel.appendChild(hint);
     }
 
-    root.innerHTML = '';
-    root.appendChild(panel);
+    mount.innerHTML = '';
+    mount.appendChild(panel);
     panel.addEventListener('mousedown', (event) => {
       event.preventDefault();
     });
-    placePanel(root, element);
+    placePanel(element);
     panelState = { element, ...(options.state || {}) };
   }
 
@@ -266,7 +297,7 @@
 
   function applyReplacement(element, segment, translated) {
     const currentValue = getValue(element);
-    const latest = extractSegment(currentValue, getCursor(element)) || segment;
+    const latest = extractSegment(currentValue, getCursor(element), CONFIG) || segment;
     const start = latest.start;
     const end = latest.end;
     const original = currentValue.slice(start, end);
@@ -385,9 +416,10 @@
 
   async function runTranslate(element) {
     if (!isActive() || element._isComposing || element._applying) return;
+    if (isSensitiveField(element)) return;
 
     const value = getValue(element);
-    const segment = extractSegment(value, getCursor(element));
+    const segment = extractSegment(value, getCursor(element), CONFIG);
     if (!segment) {
       hidePanel();
       return;
@@ -399,13 +431,14 @@
 
     const result = await translateToEnglish(segment.text);
     if (seq !== element._translateSeq) return;
+    if (result && result.cancelled) return;
     if (!isActive()) {
       hidePanel();
       return;
     }
 
     const latestValue = getValue(element);
-    const latestSegment = extractSegment(latestValue, getCursor(element));
+    const latestSegment = extractSegment(latestValue, getCursor(element), CONFIG);
     if (!latestSegment || latestSegment.text !== segment.text) {
       hidePanel();
       scheduleTranslate(element);
@@ -442,7 +475,7 @@
     clearTimeout(element._translateTimeout);
     element._translateTimeout = setTimeout(() => {
       runTranslate(element).catch(() => {
-        showError(element, '翻译失败');
+        showError(element, extensionAlive() ? '翻译失败' : '扩展已重新加载，请刷新页面后再试');
       });
     }, settings.translateDelay);
   }
@@ -463,6 +496,10 @@
   }
 
   function onInput(event) {
+    if (!extensionAlive()) {
+      hidePanel();
+      return;
+    }
     const element = getEditable(event);
     if (!element || element._isComposing || element._applying) return;
     hidePanel();
@@ -486,9 +523,8 @@
 
   function onViewportChange() {
     if (!panelState || !panelState.element) return;
-    const root = document.getElementById(ROOT_ID);
-    if (root && root.firstElementChild) {
-      placePanel(root, panelState.element);
+    if (panelMount && panelMount.firstElementChild) {
+      placePanel(panelState.element);
     }
   }
 
@@ -499,29 +535,44 @@
       settings.replaceMode = next.replaceMode;
     }
     if (Array.isArray(next.disabledHosts)) settings.disabledHosts = next.disabledHosts;
+    if (Array.isArray(next.disabledPaths)) settings.disabledPaths = next.disabledPaths;
+    if (typeof next.skipSensitivePaths === 'boolean') {
+      settings.skipSensitivePaths = next.skipSensitivePaths;
+    }
     if (!isActive()) hidePanel();
   }
 
   chrome.storage.sync.get(
-    ['enabled', 'translateDelay', 'replaceMode', 'disabledHosts'],
+    ['enabled', 'translateDelay', 'replaceMode', 'disabledHosts', 'skipSensitivePaths'],
     (result) => {
-      applySettings({
-        enabled: result.enabled === true,
-        translateDelay: result.translateDelay || 800,
-        replaceMode: result.replaceMode || 'preview',
-        disabledHosts: result.disabledHosts || [],
+      chrome.storage.local.get(['disabledPaths'], (local) => {
+        applySettings({
+          enabled: result.enabled === true,
+          translateDelay: result.translateDelay || 800,
+          replaceMode: result.replaceMode || 'preview',
+          disabledHosts: result.disabledHosts || [],
+          skipSensitivePaths: result.skipSensitivePaths !== false,
+          disabledPaths: local.disabledPaths || [],
+        });
       });
     }
   );
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== 'sync') return;
     const next = {};
-    if (changes.enabled) next.enabled = changes.enabled.newValue === true;
-    if (changes.translateDelay) next.translateDelay = changes.translateDelay.newValue;
-    if (changes.replaceMode) next.replaceMode = changes.replaceMode.newValue;
-    if (changes.disabledHosts) next.disabledHosts = changes.disabledHosts.newValue || [];
-    applySettings(next);
+    if (areaName === 'sync') {
+      if (changes.enabled) next.enabled = changes.enabled.newValue === true;
+      if (changes.translateDelay) next.translateDelay = changes.translateDelay.newValue;
+      if (changes.replaceMode) next.replaceMode = changes.replaceMode.newValue;
+      if (changes.disabledHosts) next.disabledHosts = changes.disabledHosts.newValue || [];
+      if (changes.skipSensitivePaths) {
+        next.skipSensitivePaths = changes.skipSensitivePaths.newValue !== false;
+      }
+    }
+    if (areaName === 'local' && changes.disabledPaths) {
+      next.disabledPaths = changes.disabledPaths.newValue || [];
+    }
+    if (Object.keys(next).length) applySettings(next);
   });
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -535,17 +586,16 @@
       sendResponse({ success: true });
       return false;
     }
-    if (message.action === 'clearCache') {
-      translationCache.clear();
-      sendResponse({ success: true });
-      return false;
-    }
     if (message.action === 'getPageState') {
       sendResponse({
         host: currentHost(),
+        path: currentPath(),
+        pageKey: pageKey(currentHost(), currentPath()),
         active: isActive(),
         enabled: settings.enabled,
         siteDisabled: settings.disabledHosts.includes(currentHost()),
+        pathDisabled: isExcludedPath(settings.disabledPaths, currentHost(), currentPath()),
+        sensitivePath: settings.skipSensitivePaths && isSensitivePath(currentPath()),
       });
       return false;
     }

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>中文实时转英文 · 设置</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main class="page">
+    <header>
+      <h1>设置</h1>
+      <p>排除页面、术语表和备份都在这里改。改完即时生效。</p>
+    </header>
+
+    <section>
+      <h2>跳过范围</h2>
+      <label class="check-row">
+        <input type="checkbox" id="skipSensitivePaths" checked>
+        <span>自动跳过登录、注册、支付、验证码相关页面</span>
+      </label>
+      <p class="hint">密码框、验证码、银行卡字段和代码编辑器始终跳过，不会把这些内容送去翻译。</p>
+      <h3>已关闭的页面</h3>
+      <ul id="pathList" class="list"></ul>
+      <p id="pathEmpty" class="hint">还没有单独关闭的页面。可在弹窗里关掉当前页。</p>
+    </section>
+
+    <section>
+      <h2>自定义术语</h2>
+      <p class="hint">整句完全匹配时直接用这里的译文，不再请求翻译接口。译文留空表示保持原文。</p>
+      <div class="glossary-form">
+        <input id="glossarySource" type="text" placeholder="原文，例如：星标">
+        <input id="glossaryTarget" type="text" placeholder="译文，例如：Star">
+        <button id="addGlossaryBtn" type="button">添加</button>
+      </div>
+      <ul id="glossaryList" class="list"></ul>
+      <p id="glossaryEmpty" class="hint">还没有自定义术语。</p>
+    </section>
+
+    <section>
+      <h2>备份</h2>
+      <div class="row">
+        <button id="exportBtn" type="button">导出设置</button>
+        <label class="file-btn">
+          导入设置
+          <input id="importInput" type="file" accept="application/json">
+        </label>
+      </div>
+      <p class="hint">导出内容包括开关、延迟、替换方式、关闭的网站和页面、术语表。</p>
+    </section>
+
+    <p id="feedbackText" class="feedback"></p>
+  </main>
+  <script src="options.js"></script>
+</body>
+</html>

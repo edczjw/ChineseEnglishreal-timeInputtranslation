@@ -2,11 +2,14 @@ const toggleSwitch = document.getElementById('toggleSwitch');
 const statusText = document.getElementById('statusText');
 const siteSwitch = document.getElementById('siteSwitch');
 const siteHost = document.getElementById('siteHost');
+const pageSwitch = document.getElementById('pageSwitch');
+const pagePath = document.getElementById('pagePath');
 const modeSelect = document.getElementById('modeSelect');
 const delaySlider = document.getElementById('delaySlider');
 const delayValue = document.getElementById('delayValue');
 const resetStatsBtn = document.getElementById('resetStatsBtn');
 const clearCacheBtn = document.getElementById('clearCacheBtn');
+const openOptionsBtn = document.getElementById('openOptionsBtn');
 const totalTranslations = document.getElementById('totalTranslations');
 const failedTranslations = document.getElementById('failedTranslations');
 const currentApi = document.getElementById('currentApi');
@@ -14,6 +17,8 @@ const shortcutKey = document.getElementById('shortcutKey');
 const feedbackText = document.getElementById('feedbackText');
 
 let currentHostName = '';
+let currentPageKey = '';
+let skipSensitivePaths = true;
 
 function setFeedback(message) {
   feedbackText.textContent = message || '';
@@ -61,20 +66,37 @@ function getActiveTab() {
   });
 }
 
-async function loadSiteState(disabledHosts) {
+function isSensitivePath(pathname) {
+  return /(^|\/)(login|log-in|signin|sign-in|signup|sign-up|register|registration|checkout|payment|passwd|password|oauth|authorize|verify|verification|captcha|2fa|mfa|otp)(\/|$)/i.test(
+    pathname || ''
+  );
+}
+
+async function loadSiteState(disabledHosts, disabledPaths) {
   const tab = await getActiveTab();
   if (!tab || !tab.url || !/^https?:/.test(tab.url)) {
     currentHostName = '';
+    currentPageKey = '';
     siteHost.textContent = '当前页面不支持';
+    pagePath.textContent = '当前页面不支持';
     siteSwitch.checked = false;
+    pageSwitch.checked = false;
     siteSwitch.disabled = true;
+    pageSwitch.disabled = true;
     return;
   }
 
-  currentHostName = new URL(tab.url).hostname;
+  const url = new URL(tab.url);
+  currentHostName = url.hostname;
+  currentPageKey = url.hostname + url.pathname;
   siteHost.textContent = currentHostName;
   siteSwitch.disabled = false;
   siteSwitch.checked = !disabledHosts.includes(currentHostName);
+
+  const sensitive = skipSensitivePaths && isSensitivePath(url.pathname);
+  pagePath.textContent = sensitive ? url.pathname + '（登录或支付页，已跳过）' : url.pathname;
+  pageSwitch.disabled = sensitive || !siteSwitch.checked;
+  pageSwitch.checked = !sensitive && !disabledPaths.includes(currentPageKey);
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -83,19 +105,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     'translateDelay',
     'replaceMode',
     'disabledHosts',
+    'skipSensitivePaths',
   ]);
+  const local = await chrome.storage.local.get(['disabledPaths']);
 
   const isEnabled = result.enabled === true;
   const delay = result.translateDelay || 800;
   const replaceMode = result.replaceMode || 'preview';
   const disabledHosts = result.disabledHosts || [];
+  const disabledPaths = local.disabledPaths || [];
+  skipSensitivePaths = result.skipSensitivePaths !== false;
 
   toggleSwitch.checked = isEnabled;
   delaySlider.value = delay;
   delayValue.textContent = delay;
   modeSelect.value = replaceMode;
   updateStatusText(isEnabled);
-  await loadSiteState(disabledHosts);
+  await loadSiteState(disabledHosts, disabledPaths);
   updateStats();
   updateApiInfo();
   updateShortcutDisplay();
@@ -123,7 +149,26 @@ siteSwitch.addEventListener('change', async (event) => {
   const nextHosts = Array.from(disabledHosts);
   await chrome.storage.sync.set({ disabledHosts: nextHosts });
   notifyAllTabs({ action: 'updateSettings', settings: { disabledHosts: nextHosts } });
+  pageSwitch.disabled = !event.target.checked;
   setFeedback(event.target.checked ? '已在当前网站启用' : '已在当前网站关闭');
+});
+
+pageSwitch.addEventListener('change', async (event) => {
+  if (!currentPageKey) return;
+
+  const stored = await chrome.storage.local.get(['disabledPaths']);
+  const disabledPaths = new Set(stored.disabledPaths || []);
+
+  if (event.target.checked) {
+    disabledPaths.delete(currentPageKey);
+  } else {
+    disabledPaths.add(currentPageKey);
+  }
+
+  const nextPaths = Array.from(disabledPaths);
+  await chrome.storage.local.set({ disabledPaths: nextPaths });
+  notifyAllTabs({ action: 'updateSettings', settings: { disabledPaths: nextPaths } });
+  setFeedback(event.target.checked ? '已在当前页面启用' : '已在当前页面关闭');
 });
 
 modeSelect.addEventListener('change', async (event) => {
@@ -150,6 +195,11 @@ resetStatsBtn.addEventListener('click', () => {
 });
 
 clearCacheBtn.addEventListener('click', () => {
-  notifyAllTabs({ action: 'clearCache' });
-  setFeedback('缓存已清空');
+  chrome.runtime.sendMessage({ action: 'clearCache' }, () => {
+    setFeedback('缓存已清空');
+  });
+});
+
+openOptionsBtn.addEventListener('click', () => {
+  chrome.runtime.openOptionsPage();
 });
