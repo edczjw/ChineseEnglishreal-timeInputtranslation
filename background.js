@@ -1,13 +1,6 @@
 // Background Script - 代理翻译请求，绕过 CORS 限制
 
-const DEBUG = false;
 const REQUEST_TIMEOUT_MS = 6000;
-
-function debugLog(...args) {
-  if (DEBUG) {
-    console.log('[中文转英文扩展 - Background]', ...args);
-  }
-}
 
 function joinGoogleSegments(data) {
   if (!data || !Array.isArray(data[0])) {
@@ -67,7 +60,6 @@ let currentApiName = TRANSLATE_APIS[0].name;
 
 async function translateText(text) {
   let lastError = null;
-  debugLog('开始翻译，长度:', text.length);
 
   for (let attempt = 0; attempt < TRANSLATE_APIS.length; attempt++) {
     const apiIndex = (currentApiIndex + attempt) % TRANSLATE_APIS.length;
@@ -85,11 +77,9 @@ async function translateText(text) {
       currentApiName = api.name;
       await chrome.storage.local.set({ currentApi: api.name });
       await recordStat('total');
-      debugLog('翻译成功:', api.name);
       return { success: true, text: result, api: api.name };
     } catch (error) {
       lastError = error;
-      debugLog(api.name, '失败:', error.message);
     }
   }
 
@@ -128,8 +118,8 @@ async function toggleTranslation() {
       title: '中文转英文',
       message: newState ? '翻译功能已启用' : '翻译功能已禁用',
     });
-  } catch (error) {
-    debugLog('通知创建失败:', error);
+  } catch {
+    // 通知权限未开时不打扰页面控制台
   }
 
   return newState;
@@ -169,7 +159,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  return true;
+  return false;
 });
 
 chrome.commands.onCommand.addListener((command) => {
@@ -177,5 +167,3 @@ chrome.commands.onCommand.addListener((command) => {
     toggleTranslation();
   }
 });
-
-debugLog('Background Script 已加载');

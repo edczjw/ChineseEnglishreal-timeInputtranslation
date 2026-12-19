@@ -3,7 +3,6 @@
 (function () {
   'use strict';
 
-  const DEBUG = false;
   const ROOT_ID = 'zh-en-translate-root';
   const CONFIG = {
     cacheSize: 100,
@@ -22,12 +21,6 @@
   const translationCache = new Map();
   let panelState = null;
   let undoTimer = null;
-
-  function debugLog(...args) {
-    if (DEBUG) {
-      console.log('[中文转英文扩展]', ...args);
-    }
-  }
 
   function currentHost() {
     return location.hostname || '';
@@ -448,7 +441,9 @@
 
     clearTimeout(element._translateTimeout);
     element._translateTimeout = setTimeout(() => {
-      runTranslate(element);
+      runTranslate(element).catch(() => {
+        showError(element, '翻译失败');
+      });
     }, settings.translateDelay);
   }
 
@@ -516,7 +511,6 @@
         replaceMode: result.replaceMode || 'preview',
         disabledHosts: result.disabledHosts || [],
       });
-      debugLog('设置已加载', settings);
     }
   );
 
@@ -534,21 +528,28 @@
     if (message.action === 'updateEnabled') {
       applySettings({ enabled: message.enabled === true });
       sendResponse({ success: true });
-    } else if (message.action === 'updateSettings') {
+      return false;
+    }
+    if (message.action === 'updateSettings') {
       applySettings(message.settings || {});
       sendResponse({ success: true });
-    } else if (message.action === 'clearCache') {
+      return false;
+    }
+    if (message.action === 'clearCache') {
       translationCache.clear();
       sendResponse({ success: true });
-    } else if (message.action === 'getPageState') {
+      return false;
+    }
+    if (message.action === 'getPageState') {
       sendResponse({
         host: currentHost(),
         active: isActive(),
         enabled: settings.enabled,
         siteDisabled: settings.disabledHosts.includes(currentHost()),
       });
+      return false;
     }
-    return true;
+    return false;
   });
 
   document.addEventListener('compositionstart', onCompositionStart, true);
@@ -557,6 +558,4 @@
   document.addEventListener('keydown', onKeyDown, true);
   window.addEventListener('scroll', onViewportChange, true);
   window.addEventListener('resize', onViewportChange);
-
-  debugLog('Content Script 已加载');
 })();
