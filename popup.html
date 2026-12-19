@@ -9,77 +9,87 @@
 <body>
   <div class="container">
     <div class="header">
-      <h1>🌐 中文实时转英文</h1>
+      <h1>中文实时转英文</h1>
+      <p>先预览译文，确认后再替换原文</p>
     </div>
+
     <div class="content">
-      <!-- 主开关 -->
       <div class="switch-container">
+        <div>
+          <div class="switch-title">启用翻译</div>
+          <div class="switch-desc" id="statusText">已关闭</div>
+        </div>
         <label class="switch">
-          <input type="checkbox" id="toggleSwitch" checked>
+          <input type="checkbox" id="toggleSwitch">
           <span class="slider"></span>
         </label>
-        <span class="switch-label" id="statusText">已启用</span>
       </div>
 
-      <!-- 统计信息 -->
-      <div class="stats-container" id="statsContainer">
-        <div class="stat-item">
-          <span class="stat-label">总翻译次数</span>
-          <span class="stat-value" id="totalTranslations">0</span>
+      <div class="site-card">
+        <div>
+          <div class="switch-title">当前网站</div>
+          <div class="switch-desc" id="siteHost">读取中...</div>
         </div>
+        <label class="switch">
+          <input type="checkbox" id="siteSwitch" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="settings-container">
+        <label class="setting-label" for="modeSelect">替换方式</label>
+        <select id="modeSelect" class="select-input">
+          <option value="preview">先预览，再手动替换</option>
+          <option value="auto">停顿后自动替换</option>
+        </select>
+        <div class="setting-hint">预览模式不会改动原文，适合搜索、聊天和填表。</div>
+      </div>
+
+      <div class="settings-container">
+        <label for="delaySlider" class="setting-label">
+          翻译延迟：<span id="delayValue">800</span>ms
+        </label>
+        <input
+          type="range"
+          id="delaySlider"
+          min="300"
+          max="2000"
+          step="100"
+          value="800"
+          class="slider-input"
+        >
+        <div class="setting-hint">输入停顿后开始翻译。组字过程中不会触发。</div>
+      </div>
+
+      <div class="stats-container">
         <div class="stat-item">
-          <span class="stat-label">缓存命中</span>
-          <span class="stat-value" id="cachedTranslations">0</span>
+          <span class="stat-label">成功次数</span>
+          <span class="stat-value" id="totalTranslations">0</span>
         </div>
         <div class="stat-item">
           <span class="stat-label">失败次数</span>
           <span class="stat-value" id="failedTranslations">0</span>
         </div>
-      </div>
-
-      <!-- 当前使用的API -->
-      <div class="api-info">
-        <span class="api-label">当前API:</span>
-        <span class="api-name" id="currentApi">加载中...</span>
-      </div>
-
-      <!-- 设置选项 -->
-      <div class="settings-container">
-        <div class="setting-item">
-          <label for="delaySlider" class="setting-label">
-            翻译延迟: <span id="delayValue">800</span>ms
-          </label>
-          <input 
-            type="range" 
-            id="delaySlider" 
-            min="300" 
-            max="2000" 
-            step="100" 
-            value="800"
-            class="slider-input"
-          >
-          <div class="setting-hint">延迟时间越短，响应越快，但可能打断输入</div>
+        <div class="stat-item">
+          <span class="stat-label">当前接口</span>
+          <span class="stat-value small" id="currentApi">待命</span>
         </div>
       </div>
 
-      <!-- 操作按钮 -->
       <div class="actions-container">
         <button id="resetStatsBtn" class="action-btn secondary">重置统计</button>
         <button id="clearCacheBtn" class="action-btn secondary">清空缓存</button>
       </div>
+      <div class="feedback" id="feedbackText"></div>
 
-      <!-- 快捷键提示 -->
       <div class="shortcut-info">
-        <p class="shortcut-label">⌨️ 快捷键：</p>
-        <p class="shortcut-key" id="shortcutKey">Alt+Shift+T</p>
-        <p class="shortcut-hint">（可在 chrome://extensions/shortcuts 中自定义）</p>
+        <div class="shortcut-label">开关快捷键</div>
+        <div class="shortcut-key" id="shortcutKey">Alt+Shift+T</div>
       </div>
 
-      <!-- 信息提示 -->
       <div class="info">
-        <p>✨ 在输入框中输入中文时，会自动转换为英文</p>
-        <p class="hint">支持所有网页的输入框和文本域</p>
-        <p class="hint">智能识别句子，只翻译新输入的内容</p>
+        <p>输入中文并停顿后，会显示英文译文。</p>
+        <p class="hint">翻译内容会发送到第三方翻译服务，请勿在敏感输入框中启用。</p>
       </div>
     </div>
   </div>

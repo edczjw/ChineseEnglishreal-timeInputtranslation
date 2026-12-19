@@ -1,159 +1,155 @@
-// Popup脚本 - 控制扩展的启用/禁用（精细化版本）
+const toggleSwitch = document.getElementById('toggleSwitch');
+const statusText = document.getElementById('statusText');
+const siteSwitch = document.getElementById('siteSwitch');
+const siteHost = document.getElementById('siteHost');
+const modeSelect = document.getElementById('modeSelect');
+const delaySlider = document.getElementById('delaySlider');
+const delayValue = document.getElementById('delayValue');
+const resetStatsBtn = document.getElementById('resetStatsBtn');
+const clearCacheBtn = document.getElementById('clearCacheBtn');
+const totalTranslations = document.getElementById('totalTranslations');
+const failedTranslations = document.getElementById('failedTranslations');
+const currentApi = document.getElementById('currentApi');
+const shortcutKey = document.getElementById('shortcutKey');
+const feedbackText = document.getElementById('feedbackText');
 
-// 调试模式
-const DEBUG = true;
+let currentHostName = '';
 
-function debugLog(...args) {
-  if (DEBUG) {
-    console.log('[中文转英文扩展 - Popup]', ...args);
-  }
+function setFeedback(message) {
+  feedbackText.textContent = message || '';
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-  debugLog('Popup 已加载');
-  
-  const toggleSwitch = document.getElementById('toggleSwitch');
-  const statusText = document.getElementById('statusText');
-  const delaySlider = document.getElementById('delaySlider');
-  const delayValue = document.getElementById('delayValue');
-  const resetStatsBtn = document.getElementById('resetStatsBtn');
-  const clearCacheBtn = document.getElementById('clearCacheBtn');
-  const totalTranslations = document.getElementById('totalTranslations');
-  const cachedTranslations = document.getElementById('cachedTranslations');
-  const failedTranslations = document.getElementById('failedTranslations');
-  const currentApi = document.getElementById('currentApi');
-  const shortcutKey = document.getElementById('shortcutKey');
+function updateStatusText(isEnabled) {
+  statusText.textContent = isEnabled ? '已启用' : '已关闭';
+}
 
-  // 加载当前状态
-  chrome.storage.sync.get(['enabled', 'translateDelay'], (result) => {
-    const isEnabled = result.enabled !== false; // 默认启用
-    const delay = result.translateDelay || 800;
-    
-    debugLog('加载状态:', isEnabled ? '已启用' : '已禁用', '延迟:', delay);
-    
-    toggleSwitch.checked = isEnabled;
-    delaySlider.value = delay;
-    delayValue.textContent = delay;
-    
-    updateStatusText(isEnabled);
-    updateStats();
-  });
-
-  // 切换开关
-  toggleSwitch.addEventListener('change', (e) => {
-    const isEnabled = e.target.checked;
-    debugLog('切换状态:', isEnabled ? '启用' : '禁用');
-    chrome.storage.sync.set({ enabled: isEnabled }, () => {
-      updateStatusText(isEnabled);
-      debugLog('状态已保存到存储');
-      
-      // 通知所有标签页更新状态
-      notifyAllTabs({ action: 'updateEnabled', enabled: isEnabled });
+function notifyAllTabs(message) {
+  chrome.tabs.query({}, (tabs) => {
+    tabs.forEach((tab) => {
+      chrome.tabs.sendMessage(tab.id, message).catch(() => {});
     });
   });
+}
 
-  // 延迟滑块
-  delaySlider.addEventListener('input', (e) => {
-    const delay = parseInt(e.target.value);
-    delayValue.textContent = delay;
+function updateStats() {
+  chrome.runtime.sendMessage({ action: 'getStats' }, (response) => {
+    const stats = (response && response.stats) || { total: 0, failed: 0 };
+    totalTranslations.textContent = stats.total || 0;
+    failedTranslations.textContent = stats.failed || 0;
   });
+}
 
-  delaySlider.addEventListener('change', (e) => {
-    const delay = parseInt(e.target.value);
-    debugLog('更新翻译延迟:', delay);
-    chrome.storage.sync.set({ translateDelay: delay }, () => {
-      debugLog('延迟已保存到存储');
-      notifyAllTabs({ action: 'updateDelay', delay: delay });
-    });
+function updateApiInfo() {
+  chrome.runtime.sendMessage({ action: 'getAvailableApis' }, (response) => {
+    const name = (response && response.current) || '待命';
+    currentApi.textContent = name.replace(' Translate', '').replace(' Backup', ' 备用');
   });
+}
 
-  // 重置统计
-  resetStatsBtn.addEventListener('click', () => {
-    if (confirm('确定要重置统计信息吗？')) {
-      notifyAllTabs({ action: 'resetStats' });
-      setTimeout(() => {
-        updateStats();
-      }, 100);
-    }
+function updateShortcutDisplay() {
+  chrome.commands.getAll((commands) => {
+    const command = (commands || []).find((item) => item.name === 'toggle-translation');
+    shortcutKey.textContent = (command && command.shortcut) || '未设置';
   });
+}
 
-  // 清空缓存
-  clearCacheBtn.addEventListener('click', () => {
-    if (confirm('确定要清空翻译缓存吗？')) {
-      notifyAllTabs({ action: 'clearCache' });
-    }
-  });
-
-  // 更新状态文本
-  function updateStatusText(isEnabled) {
-    statusText.textContent = isEnabled ? '已启用' : '已禁用';
-    statusText.style.color = isEnabled ? '#667eea' : '#999';
-  }
-
-  // 更新统计信息
-  function updateStats() {
+function getActiveTab() {
+  return new Promise((resolve) => {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      if (tabs[0]) {
-        chrome.tabs.sendMessage(tabs[0].id, { action: 'getStats' })
-          .then((response) => {
-            if (response && response.stats) {
-              totalTranslations.textContent = response.stats.total || 0;
-              cachedTranslations.textContent = response.stats.cached || 0;
-              failedTranslations.textContent = response.stats.failed || 0;
-            }
-          })
-          .catch(() => {
-            // 如果无法获取统计信息，显示0
-            totalTranslations.textContent = '0';
-            cachedTranslations.textContent = '0';
-            failedTranslations.textContent = '0';
-          });
-      }
+      resolve(tabs[0] || null);
     });
+  });
+}
+
+async function loadSiteState(disabledHosts) {
+  const tab = await getActiveTab();
+  if (!tab || !tab.url || !/^https?:/.test(tab.url)) {
+    currentHostName = '';
+    siteHost.textContent = '当前页面不支持';
+    siteSwitch.checked = false;
+    siteSwitch.disabled = true;
+    return;
   }
 
-  // 通知所有标签页
-  function notifyAllTabs(message) {
-    chrome.tabs.query({}, (tabs) => {
-      debugLog('向', tabs.length, '个标签页发送消息:', message);
-      tabs.forEach(tab => {
-        chrome.tabs.sendMessage(tab.id, message)
-          .then(() => {
-            debugLog('消息已发送到标签页:', tab.id);
-          })
-          .catch(() => {
-            // 忽略无法发送消息的标签页（如chrome://页面）
-            debugLog('无法发送消息到标签页:', tab.id, '(可能是chrome://页面)');
-          });
-      });
-    });
+  currentHostName = new URL(tab.url).hostname;
+  siteHost.textContent = currentHostName;
+  siteSwitch.disabled = false;
+  siteSwitch.checked = !disabledHosts.includes(currentHostName);
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  const result = await chrome.storage.sync.get([
+    'enabled',
+    'translateDelay',
+    'replaceMode',
+    'disabledHosts',
+  ]);
+
+  const isEnabled = result.enabled === true;
+  const delay = result.translateDelay || 800;
+  const replaceMode = result.replaceMode || 'preview';
+  const disabledHosts = result.disabledHosts || [];
+
+  toggleSwitch.checked = isEnabled;
+  delaySlider.value = delay;
+  delayValue.textContent = delay;
+  modeSelect.value = replaceMode;
+  updateStatusText(isEnabled);
+  await loadSiteState(disabledHosts);
+  updateStats();
+  updateApiInfo();
+  updateShortcutDisplay();
+});
+
+toggleSwitch.addEventListener('change', async (event) => {
+  const isEnabled = event.target.checked;
+  await chrome.storage.sync.set({ enabled: isEnabled });
+  updateStatusText(isEnabled);
+  notifyAllTabs({ action: 'updateEnabled', enabled: isEnabled });
+});
+
+siteSwitch.addEventListener('change', async (event) => {
+  if (!currentHostName) return;
+
+  const stored = await chrome.storage.sync.get(['disabledHosts']);
+  const disabledHosts = new Set(stored.disabledHosts || []);
+
+  if (event.target.checked) {
+    disabledHosts.delete(currentHostName);
+  } else {
+    disabledHosts.add(currentHostName);
   }
 
-  // 更新API信息
-  function updateApiInfo() {
-    chrome.runtime.sendMessage({ action: 'getAvailableApis' }, (response) => {
-      if (response) {
-        if (response.current) {
-          currentApi.textContent = response.current;
-        } else if (response.apis && response.apis.length > 0) {
-          currentApi.textContent = response.apis[0] || '未知';
-        }
-      }
-    });
-  }
+  const nextHosts = Array.from(disabledHosts);
+  await chrome.storage.sync.set({ disabledHosts: nextHosts });
+  notifyAllTabs({ action: 'updateSettings', settings: { disabledHosts: nextHosts } });
+  setFeedback(event.target.checked ? '已在当前网站启用' : '已在当前网站关闭');
+});
 
-  // 更新快捷键显示（根据操作系统）
-  function updateShortcutDisplay() {
-    // 检测操作系统
-    const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
-    // 所有平台都使用 Alt+Shift+T
-    shortcutKey.textContent = 'Alt+Shift+T';
-    document.querySelector('.shortcut-hint').textContent = '（可在 chrome://extensions/shortcuts 中自定义）';
-  }
+modeSelect.addEventListener('change', async (event) => {
+  const replaceMode = event.target.value;
+  await chrome.storage.sync.set({ replaceMode });
+  notifyAllTabs({ action: 'updateSettings', settings: { replaceMode } });
+});
 
-  // 定期更新统计信息
-  setInterval(updateStats, 2000); // 每2秒更新一次
-  updateStats(); // 立即更新一次
-  updateApiInfo(); // 更新API信息
-  updateShortcutDisplay(); // 更新快捷键显示
+delaySlider.addEventListener('input', (event) => {
+  delayValue.textContent = event.target.value;
+});
+
+delaySlider.addEventListener('change', async (event) => {
+  const delay = parseInt(event.target.value, 10);
+  await chrome.storage.sync.set({ translateDelay: delay });
+  notifyAllTabs({ action: 'updateSettings', settings: { translateDelay: delay } });
+});
+
+resetStatsBtn.addEventListener('click', () => {
+  chrome.runtime.sendMessage({ action: 'resetStats' }, () => {
+    updateStats();
+    setFeedback('统计已重置');
+  });
+});
+
+clearCacheBtn.addEventListener('click', () => {
+  notifyAllTabs({ action: 'clearCache' });
+  setFeedback('缓存已清空');
 });
