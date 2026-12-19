@@ -90,6 +90,14 @@ async function loadSiteState(disabledHosts, disabledPaths) {
   currentHostName = url.hostname;
   currentPageKey = url.hostname + url.pathname;
   siteHost.textContent = currentHostName;
+
+  if (tab.id) {
+    chrome.tabs.sendMessage(tab.id, { action: 'getPageState' }, () => {
+      if (chrome.runtime.lastError) {
+        setFeedback('这个页面还是旧脚本，请刷新后再试');
+      }
+    });
+  }
   siteSwitch.disabled = false;
   siteSwitch.checked = !disabledHosts.includes(currentHostName);
 

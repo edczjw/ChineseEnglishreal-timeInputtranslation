@@ -3,6 +3,9 @@
 (function () {
   'use strict';
 
+  if (globalThis.__ZH_EN_BOOTED__) return;
+  globalThis.__ZH_EN_BOOTED__ = true;
+
   const ROOT_ID = 'zh-en-translate-root';
   const CONFIG = {
     minLength: 1,
@@ -214,15 +217,39 @@
 
     const rect = element.getBoundingClientRect();
     const panelRect = panel.getBoundingClientRect();
-    let top = rect.bottom + 8;
-    let left = rect.left;
+    const gap = 8;
+    const margin = 8;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
 
-    if (top + panelRect.height > window.innerHeight - 8) {
-      top = Math.max(8, rect.top - panelRect.height - 8);
+    let top = rect.bottom + gap;
+    let left = rect.left;
+    const fitsBelow = top + panelRect.height <= vh - margin;
+
+    if (!fitsBelow) {
+      const rightSide = rect.right + gap;
+      const leftSide = rect.left - gap - panelRect.width;
+      const fitsRight = rightSide + panelRect.width <= vw - margin;
+      const fitsLeft = leftSide >= margin;
+      const sideTop = Math.min(Math.max(margin, rect.top), vh - panelRect.height - margin);
+
+      if (fitsRight) {
+        left = rightSide;
+        top = sideTop;
+      } else if (fitsLeft) {
+        left = leftSide;
+        top = sideTop;
+      } else if (rect.top - gap - panelRect.height >= margin) {
+        top = rect.top - gap - panelRect.height;
+      } else {
+        top = Math.max(margin, vh - panelRect.height - margin);
+      }
     }
-    if (left + panelRect.width > window.innerWidth - 8) {
-      left = Math.max(8, window.innerWidth - panelRect.width - 8);
+
+    if (left + panelRect.width > vw - margin) {
+      left = Math.max(margin, vw - panelRect.width - margin);
     }
+    if (left < margin) left = margin;
 
     panelHost.style.top = top + 'px';
     panelHost.style.left = left + 'px';
@@ -495,9 +522,38 @@
     scheduleTranslate(element);
   }
 
+  function showReloadHint() {
+    const existing = document.getElementById(ROOT_ID);
+    if (existing) existing.remove();
+    const host = document.createElement('div');
+    host.id = ROOT_ID;
+    host.style.cssText = [
+      'all:initial',
+      'position:fixed',
+      'z-index:10000',
+      'left:16px',
+      'bottom:16px',
+      'font-family:-apple-system,BlinkMacSystemFont,sans-serif',
+    ].join(';');
+    const card = document.createElement('div');
+    card.textContent = '扩展已更新，请刷新此页面后再翻译';
+    card.style.cssText = [
+      'display:block',
+      'background:#fff',
+      'color:#0f172a',
+      'border:1px solid #dbe3f0',
+      'border-radius:10px',
+      'box-shadow:0 10px 30px rgba(15,23,42,.16)',
+      'padding:10px 12px',
+      'font-size:13px',
+    ].join(';');
+    host.appendChild(card);
+    document.documentElement.appendChild(host);
+  }
+
   function onInput(event) {
     if (!extensionAlive()) {
-      hidePanel();
+      showReloadHint();
       return;
     }
     const element = getEditable(event);

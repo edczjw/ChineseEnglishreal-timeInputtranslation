@@ -394,3 +394,36 @@ chrome.commands.onCommand.addListener((command) => {
     toggleTranslation();
   }
 });
+
+const CONTENT_FILES = ['extract.js', 'sensitive.js', 'content.js'];
+
+async function reinjectOpenTabs() {
+  let tabs = [];
+  try {
+    tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] });
+  } catch {
+    return;
+  }
+
+  await Promise.all(tabs.map(async (tab) => {
+    if (!tab.id) return;
+    try {
+      await chrome.scripting.insertCSS({
+        target: { tabId: tab.id, allFrames: true },
+        files: ['content.css'],
+      });
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        files: CONTENT_FILES,
+      });
+    } catch {
+      // 浏览器内部页和尚未加载完的标签页会拒绝注入
+    }
+  }));
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  reinjectOpenTabs();
+});
+
+reinjectOpenTabs();
